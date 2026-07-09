@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from src.forge.models import Job, JobStatus, Priority
+from forge.models import Job, JobStatus, Priority
 
 
 def test_job_default_id_is_uuid():
