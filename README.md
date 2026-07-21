@@ -24,14 +24,15 @@ PYTHONPATH=src python examples/demo.py
 INFO:forge.pool:[Pool] Starting 2 workers
 INFO:forge.worker:[Worker 0] Started
 INFO:forge.worker:[Worker 1] Started
-INFO:forge.worker:[Worker 0] Processing process_payment (7f9b3ce1)
-INFO:forge.worker:[Worker 1] Processing send_email (114d73a8)
-INFO:forge.worker:[Worker 1] Job 114d73a8 succeeded
-INFO:forge.worker:[Worker 1] Processing send_email (184bec0e)
-INFO:forge.worker:[Worker 0] Job 7f9b3ce1 succeeded
-INFO:forge.worker:[Worker 0] Processing always_fails (4c054f3e)
-WARNING:forge.worker:[Worker 0] Job 4c054f3e failed: Intentional failure: testing DLQ
-INFO:forge.worker:[Worker 1] Job 184bec0e succeeded
+INFO:forge.worker:[Worker 0] Processing process_payment (e7317f9e)
+INFO:forge.worker:[Worker 1] Processing send_email (b46e401e)
+INFO:forge.worker:[Worker 1] Job b46e401e succeeded
+INFO:forge.worker:[Worker 1] Processing send_email (c4aebf08)
+INFO:forge.worker:[Worker 0] Job e7317f9e succeeded
+INFO:forge.worker:[Worker 0] Processing always_fails (9290520d)
+WARNING:forge.worker:[Worker 0] Job 9290520d failed: Intentional failure: testing DLQ
+ERROR:forge.worker:[Worker 0] Job 9290520d exhausted retries → DLQ
+INFO:forge.worker:[Worker 1] Job c4aebf08 succeeded
 INFO:forge.pool:[Pool] Stopping all workers...
 INFO:forge.pool:[Pool] All workers stopped
 
@@ -44,14 +45,15 @@ Queue depth: 3
   📧 Sending email to bob@example.com: Your order shipped
 
 === Results ===
-Remaining queue: 0
-DLQ depth: 0
+Queue size: 0
+DLQ size: 1
 ```
 
-Note: `always_fails` retries on failure and only lands in the DLQ once it
-exhausts `max_retries` (3 attempts). With the default 3-second demo window
-against a real Redis instance, the retries have time to run and the job
-lands in the DLQ; the trace above was captured against a fast in-memory
-Redis stand-in, where the failed job was still cycling through its retries
-when the demo's timer ran out. Re-run `python examples/demo.py` against
-your local `forge-redis` container to see the job land in the DLQ.
+Note: the demo gives `always_fails` a job-specific `max_retries=1`, so it
+exhausts its retry budget on the first failure and lands in the DLQ
+immediately — no dependency on how fast a given Redis instance wakes
+blocking pops. The demo also waits by polling `queue_size()`/`dlq_size()`
+until the queue drains and the DLQ has the expected entry (capped at a
+3-second timeout) instead of sleeping for a fixed duration, so the result
+above is deterministic on both this in-memory Redis stand-in and a real
+`forge-redis` container.

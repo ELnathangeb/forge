@@ -22,3 +22,6 @@ class TaskRegistry:
 
     def list_tasks(self) -> list[str]:
         return list(self._tasks.keys())
+
+
+registry = TaskRegistry()
