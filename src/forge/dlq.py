@@ -2,8 +2,8 @@
 
 import json
 
-from forge.broker import RedisBroker
-from forge.models import Job, JobStatus
+from .broker import RedisBroker
+from .models import Job, JobStatus
 
 
 class DeadLetterQueue:

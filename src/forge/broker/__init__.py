@@ -3,7 +3,7 @@ import os
 
 import redis.asyncio as aioredis
 
-from forge.models import Job, JobStatus, Priority
+from ..models import Job, JobStatus, Priority
 
 
 class RedisBroker:
@@ -44,3 +44,6 @@ class RedisBroker:
 
     async def dlq_size(self) -> int:
         return await self.redis.llen(self.dlq_key)
+
+    async def priority_size(self) -> int:
+        return await self.redis.zcard(self.priority_key)

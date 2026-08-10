@@ -3,6 +3,7 @@ import logging
 import traceback
 
 from forge.broker import RedisBroker
+from forge.idempotency import IdempotencyStore
 from forge.models import Job, JobStatus
 from forge.retry import RetryPolicy
 
@@ -17,11 +18,13 @@ class Worker:
         registry,
         worker_id: int = 0,
         retry_policy: RetryPolicy | None = None,
+        idempotency_store: IdempotencyStore | None = None,
     ):
         self.broker = broker
         self.registry = registry
         self.worker_id = worker_id
         self.retry_policy = retry_policy or RetryPolicy()
+        self.idempotency_store = idempotency_store or IdempotencyStore(broker)
         self.running = False
 
     async def run(self) -> None:
@@ -44,6 +47,20 @@ class Worker:
             f"Processing {job.task_name} ({job.id[:8]})"
         )
 
+        # Skip execution if this idempotency key has already succeeded before.
+        if job.idempotency_key and await self.idempotency_store.is_processed(
+            job.idempotency_key
+        ):
+            job.status = JobStatus.SUCCESS
+
+            logger.info(
+                f"[Worker {self.worker_id}] "
+                f"Job {job.id[:8]} skipped — idempotency key "
+                f"'{job.idempotency_key}' already processed"
+            )
+
+            return
+
         try:
             task_fn = self.registry.get(job.task_name)
 
@@ -53,6 +70,9 @@ class Worker:
                 task_fn(*job.args, **job.kwargs)
 
             job.status = JobStatus.SUCCESS
+
+            if job.idempotency_key:
+                await self.idempotency_store.mark_processed(job.idempotency_key)
 
             logger.info(
                 f"[Worker {self.worker_id}] "
