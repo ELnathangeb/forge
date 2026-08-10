@@ -1,7 +1,5 @@
 """Helpers for inspecting and recovering jobs from the dead-letter queue."""
 
-import json
-
 from .broker import RedisBroker
 from .models import Job, JobStatus
 
@@ -20,7 +18,7 @@ class DeadLetterQueue:
             count - 1,
         )
 
-        return [Job(**json.loads(payload)) for payload in payloads]
+        return [Job.from_json(payload) for payload in payloads]
 
     async def drain(self) -> list[Job]:
         jobs = []
@@ -31,7 +29,7 @@ class DeadLetterQueue:
             if payload is None:
                 break
 
-            job = Job(**json.loads(payload))
+            job = Job.from_json(payload)
             jobs.append(job)
 
         return jobs

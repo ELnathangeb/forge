@@ -7,7 +7,6 @@ from forge.idempotency import IdempotencyStore
 from forge.models import Job, JobStatus
 from forge.retry import RetryPolicy
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -79,7 +78,7 @@ class Worker:
                 f"Job {job.id[:8]} succeeded"
             )
 
-        except Exception as error:
+        except Exception as error: # noqa: BLE001
             # 1. Save the error
             job.error = traceback.format_exc()
 

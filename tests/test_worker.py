@@ -1,19 +1,9 @@
 import pytest
 
-from forge.broker import RedisBroker
 from forge.idempotency import IdempotencyStore
 from forge.models import Job, JobStatus
 from forge.registry import TaskRegistry
 from forge.worker import Worker
-
-
-@pytest.fixture
-async def broker():
-    b = RedisBroker(redis_url="redis://localhost:6379/15")
-    await b.redis.flushdb()
-    yield b
-    await b.redis.flushdb()
-    await b.redis.aclose()
 
 
 @pytest.fixture

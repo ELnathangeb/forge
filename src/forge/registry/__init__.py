@@ -1,11 +1,11 @@
-from typing import Callable
+from collections.abc import Callable
 
 
 class TaskRegistry:
     def __init__(self):
         self._tasks: dict[str, Callable] = {}
 
-    def register(self, name: str = None):
+    def register(self, name: str | None = None):
         def decorator(fn: Callable) -> Callable:
             task_name = name or fn.__name__
             self._tasks[task_name] = fn

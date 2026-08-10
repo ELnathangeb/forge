@@ -1,8 +1,8 @@
 import asyncio
 import logging
 
-from forge.worker import Worker
 from forge.broker import RedisBroker
+from forge.worker import Worker
 
 logger = logging.getLogger(__name__)
 

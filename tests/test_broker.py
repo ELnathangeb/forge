@@ -1,17 +1,4 @@
-import pytest
-import redis.asyncio as aioredis
-
-from forge.broker import RedisBroker
 from forge.models import Job
-
-
-@pytest.fixture
-async def broker():
-    b = RedisBroker(redis_url="redis://localhost:6379/15")
-    await b.redis.flushdb()
-    yield b
-    await b.redis.flushdb()
-    await b.redis.aclose()
 
 
 async def test_enqueue_increments_queue_size(broker):

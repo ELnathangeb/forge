@@ -5,7 +5,6 @@ from fastapi import FastAPI, HTTPException
 from .broker import RedisBroker
 from .scheduler import PriorityScheduler
 
-
 app = FastAPI(
     title="Forge Monitoring API",
     version="1.0.0",
@@ -46,7 +45,7 @@ async def health():
             "uptime_seconds": round(time.time() - started_at, 2),
         }
 
-    except Exception:
+    except Exception: # noqa: BLE001
         raise HTTPException(
             status_code=503,
             detail="Redis is unavailable",

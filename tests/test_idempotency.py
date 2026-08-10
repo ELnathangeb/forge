@@ -1,16 +1,6 @@
 import pytest
 
-from forge.broker import RedisBroker
 from forge.idempotency import DEFAULT_TTL_SECONDS, IdempotencyStore
-
-
-@pytest.fixture
-async def broker():
-    b = RedisBroker(redis_url="redis://localhost:6379/15")
-    await b.redis.flushdb()
-    yield b
-    await b.redis.flushdb()
-    await b.redis.aclose()
 
 
 @pytest.fixture
