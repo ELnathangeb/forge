@@ -1,7 +1,7 @@
 """Shared pytest fixtures for the Forge test suite. Tests always run against Redis DB 15."""
 
-import redis.asyncio as aioredis
 import pytest
+import redis.asyncio as aioredis
 
 from forge.broker import RedisBroker
 

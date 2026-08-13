@@ -13,6 +13,7 @@ from forge.registry import registry
 from forge.pool import WorkerPool
 from forge.models import Job, Priority
 from forge.dlq import DeadLetterQueue
+from forge.telemetry import setup_telemetry
 
 
 logging.basicConfig(level=logging.INFO)
@@ -60,8 +61,23 @@ async def wait_for_completion(
 
 
 async def main():
+    # Configure tracing before any jobs are processed, so every span from
+    # this run is captured. ConsoleSpanExporter prints each span as it's
+    # flushed by the BatchSpanProcessor.
+    tracer_provider = setup_telemetry()
+
     broker = RedisBroker()
 
+    try:
+        await _run_demo(broker)
+    finally:
+        # BatchSpanProcessor exports asynchronously on a background
+        # thread; shutdown() flushes any spans still queued before the
+        # process exits, so nothing gets silently dropped.
+        tracer_provider.shutdown()
+
+
+async def _run_demo(broker: RedisBroker) -> None:
     # Clear old queue/DLQ data so the demo starts fresh
     await broker.redis.delete(broker.queue_key)
     await broker.redis.delete(broker.dlq_key)

@@ -10,6 +10,65 @@ A distributed job queue in Python, backed by Redis.
 - `forge.pool` — `WorkerPool`: runs a group of concurrent workers
 - `forge.registry` — `TaskRegistry`: maps task names to callables
 
+## Architecture Overview
+
+**RedisBroker** is Forge's queue infrastructure. It enqueues jobs into
+Redis — a plain FIFO list for normal-priority jobs, a sorted set for
+HIGH/LOW priority jobs — and dequeues with priority jobs served first.
+Failed jobs that exhaust their retries are pushed onto a separate
+dead-letter list (the DLQ) rather than being discarded.
+
+**Worker / WorkerPool** consume from the broker. A `Worker` runs a loop
+that dequeues one job at a time and executes it via whatever callable is
+registered under that job's task name in the `TaskRegistry`. `WorkerPool`
+runs several `Worker` instances concurrently as separate `asyncio` tasks
+— this is what backs the two `forge-worker` replica containers in Docker
+Compose. Reliability behavior lives here too:
+
+- a job-specific **retry policy** (`RetryPolicy`) with **exponential
+  backoff and jitter** decides whether a failed job is retried or sent to
+  the DLQ, and how long to wait before the next attempt
+- an **idempotency store**, keyed by a job's `idempotency_key` (if set),
+  skips re-executing a task that already completed successfully — useful
+  when the same logical job could be enqueued more than once
+- **priority handling** ensures HIGH-priority jobs are dequeued ahead of
+  normal-priority ones
+
+**Monitoring API** (`forge.api`, served with FastAPI/Uvicorn) gives
+operational visibility into a running Forge deployment: `GET /health`
+actually pings Redis and returns HTTP 503 if it's unreachable rather than
+just confirming the process is alive, `GET /stats` reports live queue
+depth (priority/normal/DLQ counts and total pending) plus process
+uptime, and interactive documentation is available at `GET /docs`.
+
+**OpenTelemetry** instruments `Worker._process()`: each job-processing
+attempt is wrapped in a `forge.process_job` span carrying the job ID,
+task name, priority, retry count, and worker ID, with the outcome
+(success/failure) and any exception recorded on the span. `examples/demo.py`
+configures a `TracerProvider` that exports spans to the console via
+`ConsoleSpanExporter`, so running the demo prints structured span data
+for every job processed.
+
+```mermaid
+flowchart TD
+    Producer["Producer / Client"] -->|enqueue Job| Broker["RedisBroker"]
+    Broker <--> Redis[("Redis<br/>queue · priority set · DLQ")]
+    Broker -->|dequeue| Pool["WorkerPool"]
+
+    Pool --> W1["Worker"]
+    Pool --> W2["Worker"]
+    W1 --> Tasks["Registered Tasks<br/>(TaskRegistry)"]
+    W2 --> Tasks
+    W1 -. retry / DLQ .-> Broker
+    W2 -. retry / DLQ .-> Broker
+
+    API["Monitoring API<br/>(FastAPI)"] -->|GET /health, /stats| Redis
+    API --> Docs["GET /docs — Swagger UI"]
+
+    W1 -. spans .-> OTel["OpenTelemetry<br/>ConsoleSpanExporter"]
+    W2 -. spans .-> OTel
+```
+
 ## Quick Start
 
 ```bash
@@ -57,4 +116,117 @@ until the queue drains and the DLQ has the expected entry (capped at a
 3-second timeout) instead of sleeping for a fixed duration, so the result
 above is deterministic on both this in-memory Redis stand-in and a real
 `forge-redis` container.
+
+## Running with Docker
+
+The Quick Start above runs the demo directly against a standalone Redis
+container. For a more complete picture of the system — the monitoring
+API and multiple workers running alongside Redis — Forge also ships a
+`Dockerfile` and `docker-compose.yml` that bring up the whole stack at
+once.
+
+### Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) / Docker Desktop
+- Docker Compose (bundled with Docker Desktop; `docker compose version`
+  to check)
+
+### Starting Forge
+
+```bash
+docker compose up --build
+```
+
+To run it in the background instead:
+
+```bash
+docker compose up --build -d
+```
+
+### What Docker Compose starts
+
+- **`redis`** — Redis 7 (`redis:7-alpine`), with a healthcheck (`redis-cli
+  ping`) that the other services wait on before starting.
+- **`forge-api`** — the FastAPI monitoring API, served with Uvicorn on
+  port 8000.
+- **`forge-worker`** — two replica containers, each running a Forge
+  `WorkerPool` that consumes jobs from the shared queue.
+
+All three services communicate over the Docker Compose network rather
+than the host network. The API and worker containers are configured
+with:
+
+```
+REDIS_URL=redis://redis:6379
+```
+
+`redis` here is the Compose service name, not `localhost` — Compose's
+internal DNS resolves it to the Redis container. This only applies
+inside the containers; if you're running Forge directly on your machine
+(as in the Quick Start above), `redis://localhost:6379` is correct
+instead.
+
+### Verifying the stack
+
+```bash
+docker compose ps
+```
+
+`redis` should show as `healthy`, and `forge-api` / `forge-worker`
+should show as `running` (`Up`), with two `forge-worker` entries listed
+for the two replicas.
+
+### API endpoints
+
+| Method | Path      | Description                                                            |
+|--------|-----------|--------------------------------------------------------------------------|
+| GET    | `/`       | Basic service info (`service`, `status`)                               |
+| GET    | `/health` | Pings Redis; returns `status`, `redis`, `uptime_seconds`, or a `503` if Redis is unreachable |
+| GET    | `/stats`  | Queue depth: `priority_count`, `normal_count`, `dlq_count`, `total_pending`, `uptime_seconds` |
+
+```bash
+curl http://localhost:8000/health
+```
+
+```json
+{
+  "status": "healthy",
+  "redis": "connected",
+  "uptime_seconds": 289.4
+}
+```
+
+```bash
+curl http://localhost:8000/stats
+```
+
+```json
+{
+  "priority_count": 0,
+  "normal_count": 0,
+  "dlq_count": 0,
+  "total_pending": 0,
+  "uptime_seconds": 289.4
+}
+```
+
+### Swagger UI
+
+Once the stack is running, interactive API documentation is available
+at:
+
+```
+http://localhost:8000/docs
+```
+
+Below is the live `/health` endpoint, executed from Swagger UI against a
+Compose-managed Redis instance:
+
+![Forge Monitoring API — Swagger UI, GET /health](docs/images/forge-swagger-ui.png)
+
+### Stopping Forge
+
+```bash
+docker compose down
+```
 
