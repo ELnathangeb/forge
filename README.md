@@ -1,6 +1,26 @@
 # Forge
 
+[![CI](https://github.com/ELnathangeb/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/ELnathangeb/forge/actions/workflows/ci.yml)
+
 A distributed job queue in Python, backed by Redis.
+
+## Features
+
+- ✅ Redis-backed job queue (FIFO list for normal priority)
+- ✅ Priority queues (HIGH/LOW jobs via a Redis sorted set, served first)
+- ✅ Async workers & `WorkerPool` (concurrent `asyncio` workers)
+- ✅ Task registry — decouples job dispatch from task code
+- ✅ Retry policy with exponential backoff and full jitter
+- ✅ Dead-letter queue (DLQ) for jobs that exhaust their retries
+- ✅ Idempotency store — skips re-executing a job by `idempotency_key`
+- ✅ Monitoring API (FastAPI): `GET /`, `GET /health`, `GET /stats`
+- ✅ Auto-generated OpenAPI/Swagger docs at `GET /docs`
+- ✅ Docker & Docker Compose (Redis + API + 2 worker replicas)
+- ✅ OpenTelemetry tracing — wired into `examples/demo.py`; not yet enabled
+  in the Docker worker/API entrypoints (see [DESIGN.md](DESIGN.md))
+
+For architecture decisions, reliability semantics, trade-offs, and future
+work, see [DESIGN.md](DESIGN.md).
 
 ## Components
 
@@ -27,7 +47,9 @@ Compose. Reliability behavior lives here too:
 
 - a job-specific **retry policy** (`RetryPolicy`) with **exponential
   backoff and jitter** decides whether a failed job is retried or sent to
-  the DLQ, and how long to wait before the next attempt
+  the DLQ, and how long to wait before the next attempt — Forge delivers
+  jobs **at-least-once**, not exactly-once, so a retried job can run more
+  than once
 - an **idempotency store**, keyed by a job's `idempotency_key` (if set),
   skips re-executing a task that already completed successfully — useful
   when the same logical job could be enqueued more than once
@@ -68,6 +90,25 @@ flowchart TD
     W1 -. spans .-> OTel["OpenTelemetry<br/>ConsoleSpanExporter"]
     W2 -. spans .-> OTel
 ```
+
+![Forge Architecture](docs/images/forge-architecture-diagram.png)
+
+## Monitoring API
+
+Forge ships a small FastAPI app (`forge.api`) for operational visibility
+into a running deployment:
+
+- **`GET /`** — basic service info; confirms the process is up.
+- **`GET /health`** — actually pings Redis and returns `503` if it's
+  unreachable, rather than just confirming the process is alive.
+- **`GET /stats`** — live queue depth (priority/normal/DLQ counts, total
+  pending) plus process uptime.
+- **`GET /docs`** — interactive, auto-generated OpenAPI/Swagger UI for
+  the endpoints above.
+
+The easiest way to run it is via Docker Compose (Redis + API together) —
+see [Running with Docker](#running-with-docker) below for setup, example
+requests, and a live Swagger screenshot.
 
 ## Quick Start
 
@@ -116,6 +157,38 @@ until the queue drains and the DLQ has the expected entry (capped at a
 3-second timeout) instead of sleeping for a fixed duration, so the result
 above is deterministic on both this in-memory Redis stand-in and a real
 `forge-redis` container.
+
+## Local Development
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+`requirements-dev.txt` installs Forge's runtime dependencies
+(`requirements.txt`: `redis`, `fastapi`, `uvicorn`, `opentelemetry-sdk`)
+plus `pytest`, `pytest-asyncio`, and `ruff`. Forge isn't installed as a
+package for local development — scripts are run with `PYTHONPATH=src`, as
+in the Quick Start above (`pyproject.toml` does support `pip install .`,
+which is what the Dockerfile uses to build the container image).
+
+Lint:
+
+```bash
+ruff check src/
+```
+
+## Testing
+
+```bash
+PYTHONPATH=src pytest tests/ -v
+```
+
+This is the same command CI runs (see `.github/workflows/ci.yml`),
+against a real Redis instance provided as a service container. Tests
+cover the broker, worker, retry policy, DLQ, idempotency store, task
+registry, models, telemetry, and an end-to-end integration path.
 
 ## Running with Docker
 
